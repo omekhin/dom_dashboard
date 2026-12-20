@@ -286,7 +286,7 @@ body.show-shop .shopscreen{display:flex}
     <div class="stamp" id="sp-today"></div>
     <div class="flow">
       <div><div class="flow-l">Доходы</div><div class="flow-v num up" id="inc-total">—</div><div class="flow-s" id="inc-sub"></div></div>
-      <div><div class="flow-l">Бытовые траты</div><div class="flow-v num" id="sp-total">—</div><div class="flow-s" id="sp-avg"></div></div>
+      <div><div class="flow-l">Траты</div><div class="flow-v num" id="sp-total">—</div><div class="flow-s" id="sp-avg"></div></div>
     </div>
     <div class="ratio" id="ratio"><i id="ratio-fx"></i><i id="ratio-sp"></i></div>
     <div class="net num" id="net"></div>
@@ -565,7 +565,11 @@ function renderSpend(s, inc, bills){
   const incTotal = inc.month_total + interest;               // трудовой доход + доход от капитала
   $("inc-total").innerHTML = fmt(incTotal) + "<small> ₽</small>";
   $("sp-today").textContent = s.today_total ? `траты сегодня ${fmt(s.today_total)} ₽` : "";
-  $("sp-avg").textContent = s.count ? `~${fmt(s.month_total/(s.day||1))} ₽/день` : "";
+  const bcs = s.by_cat || {};
+  const parts = [["home","бытовые"],["capex","CAPEX"],["travel","путешествия"]].filter(([k]) => bcs[k]);
+  $("sp-avg").innerHTML = parts.length > 1 || (parts[0] && parts[0][0] !== "home")
+    ? parts.map(([k,t]) => `${t} <b class="num">${kfmt(bcs[k])}</b>`).join(" · ")
+    : (s.count ? `~${fmt((s.home_total ?? s.month_total)/(s.day||1))} ₽/день` : "");
   const li = (inc.last||[])[0];
   $("inc-sub").textContent = (li ? `${li.note ? li.note+", " : ""}${dshort(li.ts.slice(0,10))}` : "")
     ;
@@ -573,8 +577,11 @@ function renderSpend(s, inc, bills){
   const fixed = (bills||[]).filter(b=>b.is_spending);
   const fixedSum = fixed.reduce((a,b)=>a+(b.own ?? b.amount),0);   // аренда и т.п. — фикс за весь месяц (своя доля)
   const dim = s.days_in_month, day = Math.max(1, s.day);
-  const perDay = s.month_total / day;                        // текущий темп бытовых трат
-  const forecast = perDay * dim;                             // бытовые к концу месяца при таком темпе
+  const bc = s.by_cat || {}, home = s.home_total ?? s.month_total;
+  const oneOff = (bc.capex || 0) + (bc.travel || 0);         // CAPEX и путешествия — учитываем, но не экстраполируем
+  const perDay = home / day;                                 // текущий темп бытовых трат
+  const forecastHome = perDay * dim;                         // бытовые к концу месяца при таком темпе
+  const forecast = forecastHome + oneOff;
   // ещё придёт до конца месяца: зарплата по графику, купоны/дивиденды и проценты по вкладам за оставшиеся дни
   const st = lastState || {}, today = `${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}`;
   const monthEnd = new Date(n.getFullYear(), n.getMonth() + 1, 0), mEnd = `${monthEnd.getFullYear()}-${pad(monthEnd.getMonth()+1)}-${pad(monthEnd.getDate())}`;
@@ -595,12 +602,13 @@ function renderSpend(s, inc, bills){
   const homeBudget = s.budget > 0 ? s.budget - fixedSum : 0;   // общий бюджет включает аренду
   if (homeBudget > 0){
     $("sp-budget").hidden = false;
-    const share = s.month_total / homeBudget, pace = day / dim;
+    const share = home / homeBudget, pace = day / dim;
     $("sp-bar").style.width = Math.min(100, share*100) + "%";
     $("sp-bar").style.background = share > 1 ? "var(--down)" : share > pace ? "var(--accent)" : "var(--up)";
     $("sp-pace").style.left = (pace*100) + "%";
-    const diff = homeBudget - forecast, left = homeBudget - s.month_total, daysLeft = dim - day + 1;
-    $("sp-sub").innerHTML = `Прогноз <b class="num ${diff >= 0 ? "up" : "down"}">${fmt(forecast)} ₽</b> из ${fmt(homeBudget)} ₽`;
+    const diff = homeBudget - forecastHome;
+    $("sp-sub").innerHTML = `Бытовые: прогноз <b class="num ${diff >= 0 ? "up" : "down"}">${fmt(forecastHome)} ₽</b> из ${fmt(homeBudget)} ₽`
+      + (oneOff ? ` <span class="faint">+ разовые ${kfmt(oneOff)}</span>` : "");
   } else { $("sp-budget").hidden = true; $("sp-sub").textContent = ""; }
 }
 
