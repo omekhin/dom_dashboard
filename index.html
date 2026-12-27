@@ -313,7 +313,7 @@ body.show-shop .shopscreen{display:flex}
   <div class="map-head">
     <div class="label">Активы</div>
     <div class="ttl num" id="map-ttl"></div>
-    <div class="seg" id="map-seg"><button data-m="month">Месяц</button><button data-m="day">День</button></div>
+    <div class="seg" id="map-seg"><button data-m="month">Месяц</button><button data-m="day">Сегодня</button><button data-m="d1">Вчера</button><button data-m="d2">Позавчера</button></div>
     <div class="map-legend"><span id="lg-lo">−3%</span><i></i><span id="lg-hi">+3%</span><span id="map-since"></span></div>
     <div class="clk num" id="map-clock"></div>
   </div>
@@ -683,7 +683,18 @@ const rubShort = v => !v ? "0 ₽" : `${v > 0 ? "+" : "−"}${Math.abs(v) >= 1e4
 function renderMap(){
   const box = $("treemap"); if (!box || !lastMap.length) return;
   const W = box.clientWidth, H = box.clientHeight; if (W < 50 || H < 50) return;
-  const day = mapMode === "day";
+  const past = mapMode === "d1" || mapMode === "d2";
+  const dms = (lastState && lastState.daymaps) || [];
+  const pastDm = past ? dms[mapMode === "d1" ? 0 : 1] : null;
+  document.querySelectorAll("#map-seg button").forEach(b => {
+    if (b.dataset.m === "d1" || b.dataset.m === "d2") b.hidden = !dms[b.dataset.m === "d1" ? 0 : 1];
+  });
+  if (past && !pastDm) { mapMode = "day"; }
+  const lastMapUse = pastDm ? pastDm.groups : lastMap;
+  return renderMapWith(box, W, H, lastMapUse, pastDm);
+}
+function renderMapWith(box, W, H, lastMap, pastDm){
+  const day = mapMode !== "month";
   document.querySelectorAll("#map-seg button").forEach(b=>b.classList.toggle("on", b.dataset.m === mapMode));
   const total = lastMap.reduce((a,g)=>a+g.value,0);
   const n = serverNow();
@@ -692,9 +703,10 @@ function renderMap(){
     const all = lastMap.flatMap(g=>g.items).map(i=>Math.abs(i.day||0)).sort((a,b)=>a-b);
     S = Math.max(300, all.length ? all[Math.floor(all.length*0.85)] : 300);   // шкала по большинству позиций
     const dt = lastMap.reduce((a,g)=>a+(g.day||0),0);
-    $("map-ttl").innerHTML = `${fmt(total)} ₽ <span class="${cls(dt)}" style="font-size:.75em">${rub(dt)} за день</span>`;
+    const pd = pastDm ? new Date(pastDm.date + "T12:00:00") : null;
+    $("map-ttl").innerHTML = `${fmt(total)} ₽ <span class="${cls(dt)}" style="font-size:.75em">${rub(dt)} ${pd ? "за " + (mapMode === "d1" ? "вчера" : "позавчера") : "за день"}</span>`;
     $("lg-lo").textContent = "−" + fmt(S) + " ₽"; $("lg-hi").textContent = "+" + fmt(S) + " ₽";
-    $("map-since").textContent = "· с начала дня";
+    $("map-since").textContent = pd ? `· итог ${pd.getDate()} ${MONTHS[pd.getMonth()]}${pastDm.approx ? " (примерно)" : ""}` : "· с начала дня";
   } else {
     const known = lastMap.filter(g=>g.pct!=null), kv = known.reduce((a,g)=>a+g.value,0);
     const tp = kv ? known.reduce((a,g)=>a+g.value*g.pct,0)/kv : null;
