@@ -100,7 +100,19 @@ body.night{opacity:.45}
 .budget i{display:block;height:100%;border-radius:4px;background:var(--up)}
 .budget .pace{position:absolute;top:-4px;width:2px;height:16px;background:var(--text);opacity:.6}
 
-.flow{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin-top:auto}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.4em;margin:1.1em 0 1.2em}
+.spend .flow-v{font-size:clamp(22px,1.75vw,36px)}
+.spend .flow{flex:1;align-items:start}
+.flow-list{margin-top:1em;display:flex;flex-direction:column;gap:clamp(.7em,2.2vh,1.8em);font-size:clamp(13px,.9vw,18px);container-type:inline-size}
+.fl-top{display:flex;flex-direction:column;gap:.1em}
+.fl-v{font-size:1.15em}
+@container (min-width: 11.5em){.fl-top{flex-direction:row;justify-content:space-between;align-items:baseline;gap:.6em}.fl-v{font-size:1em}}
+.fl-n{color:var(--muted);white-space:nowrap}
+.fl-v{white-space:nowrap;font-variant-numeric:tabular-nums}
+.fl-bar{height:3px;border-radius:2px;background:color-mix(in srgb,var(--muted) 18%,transparent);margin-top:.35em;overflow:hidden}
+.fl-bar i{display:block;height:100%;border-radius:2px}
+.spend .ratio{margin-top:auto}
+.spend .ratio,.spend .budget,.spend .net{flex-shrink:0}
 .flow-l{font-size:clamp(11px,.78vw,14px);color:var(--faint);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
 .flow-v{font-size:clamp(24px,2vw,40px);font-weight:300;line-height:1.1;margin-top:.15em;white-space:nowrap}
 .flow-v small{font-size:.55em;color:var(--muted)}
@@ -285,8 +297,8 @@ body.show-shop .shopscreen{display:flex}
     <div class="label" id="sp-label">Месяц</div>
     <div class="stamp" id="sp-today"></div>
     <div class="flow">
-      <div><div class="flow-l">Доходы</div><div class="flow-v num up" id="inc-total">—</div><div class="flow-s" id="inc-sub"></div></div>
-      <div><div class="flow-l">Траты</div><div class="flow-v num" id="sp-total">—</div><div class="flow-s" id="sp-avg"></div></div>
+      <div><div class="flow-l">Доходы</div><div class="flow-v num up" id="inc-total">—</div><div class="flow-list" id="inc-list"></div></div>
+      <div><div class="flow-l">Траты</div><div class="flow-v num" id="sp-total">—</div><div class="flow-list" id="sp-list"></div></div>
     </div>
     <div class="ratio" id="ratio"><i id="ratio-fx"></i><i id="ratio-sp"></i></div>
     <div class="net num" id="net"></div>
@@ -565,17 +577,21 @@ function renderSpend(s, inc, bills){
   const incTotal = inc.month_total + interest;               // трудовой доход + доход от капитала
   $("inc-total").innerHTML = fmt(incTotal) + "<small> ₽</small>";
   $("sp-today").textContent = s.today_total ? `траты сегодня ${fmt(s.today_total)} ₽` : "";
-  const bcs = s.by_cat || {};
-  const parts = [["home","бытовые"],["capex","CAPEX"],["travel","путешествия"]].filter(([k]) => bcs[k]);
-  $("sp-avg").innerHTML = parts.length > 1 || (parts[0] && parts[0][0] !== "home")
-    ? parts.map(([k,t]) => `${t} <b class="num">${kfmt(bcs[k])}</b>`).join(" · ")
-    : (s.count ? `~${fmt((s.home_total ?? s.month_total)/(s.day||1))} ₽/день` : "");
-  const li = (inc.last||[])[0];
-  $("inc-sub").textContent = (li ? `${li.note ? li.note+", " : ""}${dshort(li.ts.slice(0,10))}` : "")
-    ;
-  $("inc-sub").textContent = interest ? `в т.ч. проценты ${rub(interest)}` : (li ? `${li.note || "доход"}, ${dshort(li.ts.slice(0,10))}` : "пока нет");
   const fixed = (bills||[]).filter(b=>b.is_spending);
   const fixedSum = fixed.reduce((a,b)=>a+(b.own ?? b.amount),0);   // аренда и т.п. — фикс за весь месяц (своя доля)
+  // столбики: доходы и траты по статьям
+  const ic = inc.by_cat || {};
+  const sc = s.by_cat || {};
+  const rows = (list, color) => {
+    const mx = Math.max(1, ...list.map(([, v]) => Math.abs(v)));
+    return list.filter(([, v, keep]) => v || keep).map(([n, v]) => `<div class="fl-row"><div class="fl-top">
+      <span class="fl-n">${n}</span><b class="fl-v num ${v < 0 ? "down" : ""}">${v < 0 ? "−" : ""}${fmt(Math.abs(v))} ₽</b></div>
+      <div class="fl-bar"><i style="width:${Math.abs(v)/mx*100}%;background:${v < 0 ? "var(--down)" : color}"></i></div></div>`).join("");
+  };
+  $("inc-list").innerHTML = rows([["Зарплата", ic.salary || 0, true], ["Проценты", interest, true], ["Прочее", ic.other || 0]], "var(--up)");
+  $("sp-list").innerHTML = rows([["Бытовые", sc.home || 0, true], ["CAPEX", sc.capex || 0], ["Путешествия", sc.travel || 0],
+                                 ["Аренда", fixedSum, true]], "var(--muted)");
+  $("sp-total").innerHTML = fmt(s.month_total + fixedSum) + "<small> ₽</small>";
   const dim = s.days_in_month, day = Math.max(1, s.day);
   const bc = s.by_cat || {}, home = s.home_total ?? s.month_total;
   const oneOff = (bc.capex || 0) + (bc.travel || 0);         // CAPEX и путешествия — учитываем, но не экстраполируем
